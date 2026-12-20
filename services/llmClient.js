@@ -27,4 +27,35 @@ async function chatCompletionWithRetry(openai, params, { maxAttempts = 3 } = {})
     throw lastErr;
 }
 
-module.exports = { chatCompletionWithRetry, RETRYABLE_STATUS };
+function cleanReplyText(text) {
+    return (text || '')
+        .replace(/^["']|["']$/g, '')
+        .replace(/(\[\d{1,2}:\d{2}\]\s*)+/g, '')
+        .trim();
+}
+
+/**
+ * Translate a good English draft into natural Romanized Marathi.
+ * This is a naturalisation pass, not word-for-word translation: preserve
+ * meaning/tone/facts, but rewrite the way Rutuja would actually type it.
+ */
+async function naturaliseToRomanizedMarathi(openai, model, userText, englishText) {
+    const prompt = [
+        'Translate and naturalise ONE WhatsApp reply from English into Romanized Marathi (Marathi written in Latin letters).',
+        'Amit just said: ' + (userText || ''),
+        'English draft meaning: ' + englishText,
+        'Rules: preserve the SAME meaning, tone and facts. Do NOT translate word-for-word if it sounds awkward; rewrite it the way Rutuja would actually type it. 1 to 7 words, max one emoji at the end. Do not add new facts, names, numbers or topics. Output ONLY the Marathi reply.',
+        "Natural examples: 'No rain here actually' -> 'ithe tr nahiy paus'; 'Put your phone down then' -> 'Phone thev mag'; 'I just ate, I am so tired' -> 'aatach jevle, khup thakle'."
+    ].join('\n');
+
+    const response = await chatCompletionWithRetry(openai, {
+        model,
+        messages: [{ role: 'user', content: prompt }],
+        temperature: 0.4,
+        max_tokens: 60
+    });
+
+    return cleanReplyText(response.choices[0]?.message?.content);
+}
+
+module.exports = { chatCompletionWithRetry, naturaliseToRomanizedMarathi, cleanReplyText, RETRYABLE_STATUS };

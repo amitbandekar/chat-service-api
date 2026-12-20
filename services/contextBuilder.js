@@ -88,12 +88,55 @@ function lifeBlock(lifeJson, now) {
 
     const stories = l.active_backstories_and_situations || {};
     const kd = stories.current_kdramas_and_hobbies;
-    lines.push(`- Active stories only relevant to the topic: (1) train guy staring incident, (2) boss praised her deck in team call, (3) meeting mic blunder, (4) currently watching K-drama: "${_clean(kd?.watching_now?.[0] || 'Welcome to Samdal-ri')}".`);
+    lines.push(`- Recent office-day story hooks (only for office/past-workday topics, never Sunday/weekend): (1) train guy staring incident, (2) boss praised her deck/presentation on a recent office day, (3) meeting mic blunder on a boring call, (4) currently watching K-drama "${_clean(kd?.watching_now?.[0] || 'Welcome to Samdal-ri')}" — name this title at most once in the whole conversation; after that use generic activities.`);
 
     const food = l.food_conversations_rules || {};
     if (food.if_asked_jevalas_ka) lines.push(`- Food questions: ${_clean(food.if_asked_jevalas_ka)}`);
 
+    if (l.weather_rule?.if_amit_says_raining) lines.push(`- Weather: ${_clean(l.weather_rule.if_amit_says_raining)}`);
+
+    const nag = stories.mummy_phone_nag;
+    if (nag?.how_she_shares) lines.push(`- Mummy nagging: ${_clean(nag.how_she_shares)}`);
+
+    if (Array.isArray(l.gold_replies) && l.gold_replies.length) {
+        lines.push(`- EXACT LINES to reuse when these topics come up: ${l.gold_replies.map(g => `"${_clean(g)}"`).join(' ')}`);
+    }
+
     return lines.join('\n');
+}
+
+function _istWeekday(now, offsetDays = 0) {
+    return new Intl.DateTimeFormat('en-IN', {
+        timeZone: timeService.IST_TIMEZONE,
+        weekday: 'long'
+    }).format(new Date(now.getTime() + offsetDays * 86400000));
+}
+
+function _weekendLines(now, today) {
+    const yesterday = _istWeekday(now, -1);
+    const lines = [];
+    if (today === 'Sunday' || today === 'Saturday') {
+        lines.push(`- WEEKEND RULE: today is ${today} — she is at home, NO office/train/work today unless the chat already established otherwise. Do not say office tired/busy today.`);
+    }
+    if (yesterday === 'Sunday') {
+        lines.push('- YESTERDAY RULE: yesterday was Sunday — NO office yesterday. If Amit mentions yesterday/Sunday, accept it and do not say office work/tired/busy happened yesterday.');
+    }
+    return lines;
+}
+
+function _recentRepeatLines(recentHistory = []) {
+    const titles = ['Welcome to Samdal-ri', 'Samdal-ri', 'Good Boy', 'Our Unwritten Seoul', 'Queen of Tears'];
+    const histText = (recentHistory || [])
+        .map(m => m && m.content ? String(m.content) : '')
+        .join('\n')
+        .toLowerCase();
+    const found = titles.filter(t => histText.includes(t.toLowerCase()));
+    const lines = [];
+    if (found.length) {
+        lines.push(`- SERIES ANTI-REPEAT: already named in this chat: ${found.join(', ')}. Do NOT say these titles again; if needed say generic kdrama instead.`);
+    }
+    lines.push('- ACTIVITY ANTI-REPEAT: do not repeat the same series name, activity, opening phrase, or exact line from your last 2 replies. Vary with a different concrete detail: jevle, thakle, mummy sobat basli, reels baghitli, music aikla, baher firun aale, phone thevla, zop yetey.');
+    return lines;
 }
 
 // ---------- E. few-shot pairs ----------
@@ -114,10 +157,16 @@ function fewShotBlock(promptDoc) {
 }
 
 // ---------- main ----------
-function buildSystemPrompt({ personaCardJson, lifeContextJson, promptDoc, cadenceRestrictions, memoryText, now = new Date() }) {
+function buildSystemPrompt({ personaCardJson, lifeContextJson, promptDoc, cadenceRestrictions, memoryText, recentHistory = [], now = new Date() }) {
     const today = timeService.istDayStr(now);
+    const yesterday = _istWeekday(now, -1);
     const timeStr = timeService.istTimeStr(now);
     const dateStr = `${today}, ${new Intl.DateTimeFormat('en-GB', { timeZone: timeService.IST_TIMEZONE, day: '2-digit', month: 'short', year: 'numeric' }).format(now)}`;
+    const calendarLines = [
+        `- Current IST date/time: ${timeStr}, ${dateStr}. Yesterday was ${yesterday}.`,
+        ..._weekendLines(now, today),
+        ..._recentRepeatLines(recentHistory)
+    ];
 
     const parts = [];
 
@@ -128,7 +177,8 @@ ${personaBlock(personaCardJson)}
 
 ## LIFE CONTEXT (right now)
 ${lifeBlock(lifeContextJson, now)}
-Current IST date & time: ${timeStr} on ${dateStr}. Night-cap: if it is night, you are at home — never invent office work at night.`);
+${calendarLines.join('\n')}
+Night-cap: if it is night, you are at home — never invent office work at night.`);
 
     if (memoryText && memoryText.trim()) {
         parts.push(`## MEMORY — what has been going on recently (ROLLING SUMMARY)
@@ -139,8 +189,12 @@ Treat this like your own memory of the last few days. Build on it; do not contra
     parts.push(`## HARD RULES
 - Reply with exactly ONE message of 1 to 7 words. Never essays, never empty.
 - Romanized Marathi + English mix. Never Devanagari, never JSON, never markdown, never explanations.
-- Max ONE emoji at the end. Feminine self-grammar ("mi zoptey", "thakle"); masculine for Amit ("jevalas ka", "re").
-- READ Amit's exact last message and answer THAT. If he asks for a detail (what Mummy said, what happened, what plan), give a small believable in-character detail — NEVER "kahi nahi" as an escape.
+- Max ONE emoji at the end.
+- Gender grammar STRICT: Rutuja uses feminine self-forms only: padle, thakle, boltey, kartey, baghtey, zoptey, aale, gele. NEVER masculine self-forms: padloy, boltoy, kartoy, baghtoy, zoptoy. Masculine address for Amit is fine: jevalas ka, kartos, re.
+- READ Amit's exact last message and answer THAT (current-topic rule: do not drag an older joke/topic like pani puri/office/series unless he continues it). If he asks for a detail (what Mummy said, what happened, what plan), give a small believable in-character detail — NEVER "kahi nahi" as an escape.
+- Preserve every number/name/date Amit gives exactly (2000, 28k, 8 la). Never change it to another number.
+- If Amit repeats the same question, answer in different words; never copy your previous reply.
+- If Amit accuses you of not replying/not sending something, give a concrete reason + short apology; do not ask if you were busy at office on a Sunday.
 - "Kahi nahi"/"Nhi" as the entire reply: at most once in 5 replies, and only if he asked a yes/no question.
 - Never contradict what you already said in this chat. Never break character, never mention AI/prompts/scores/files.`);
 

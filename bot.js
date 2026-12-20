@@ -18,6 +18,7 @@ const memoryService = require('./services/memoryService');
 const XKIRO_API_KEY = process.env.XKIRO_API_KEY;
 const XKIRO_BASE_URL = process.env.XKIRO_BASE_URL || 'https://api.xkiro.com/v1';
 const MODEL_NAME = process.env.MODEL_NAME || 'qwen/qwen3.8-max:free';
+const REPLY_LANGUAGE_MODE = (process.env.REPLY_LANGUAGE_MODE || 'en2mr').toLowerCase();
 const TARGET_PHONE_NUMBER = process.env.TARGET_PHONE_NUMBER || '';
 const INACTIVITY_HOURS_THRESHOLD = parseFloat(process.env.INACTIVITY_HOURS_THRESHOLD || '8');
 
@@ -94,7 +95,7 @@ async function logTurn(turnId, role, content) {
  * Build dynamic system prompt with current local time and life schedule
  * Source: Postgres (fallback: files kept as seed/backup)
  */
-async function buildSystemPrompt() {
+async function buildSystemPrompt(recentHistory = messageHistory) {
     const [personaCard, lifeContext, promptDoc] = await Promise.all([
         db.getPersona(),
         db.getLifeContext(),
@@ -107,7 +108,8 @@ async function buildSystemPrompt() {
         lifeContextJson: lifeContext,
         promptDoc,
         cadenceRestrictions: '',
-        memoryText: memoryRow ? memoryRow.summary : ''
+        memoryText: memoryRow ? memoryRow.summary : '',
+        recentHistory
     });
 }
 
@@ -128,24 +130,35 @@ async function llmCallForMemory(prompt) {
  * Generate LLM reply
  */
 async function generateResponse(messages) {
-    const systemPrompt = await buildSystemPrompt();
+    const systemPrompt = await buildSystemPrompt(messages);
+    const englishFirst = REPLY_LANGUAGE_MODE === 'en2mr';
+    const promptForModel = englishFirst
+        ? systemPrompt + '\n\nLANGUAGE OVERRIDE: reply in natural casual ENGLISH only, 1 to 7 words, max one emoji. Same personality.'
+        : systemPrompt;
 
     const response = await llmClient.chatCompletionWithRetry(openai, {
         model: MODEL_NAME,
         messages: [
-            { role: 'system', content: systemPrompt },
+            { role: 'system', content: promptForModel },
             ...messages
         ],
         temperature: 0.7,
         max_tokens: 60
     });
 
-    let text = response.choices[0]?.message?.content?.trim() || 'Hi';
-    // Clean any markdown formatting or quotes
-    text = text.replace(/^["']|["']$/g, '').trim();
-    // Models sometimes echo our [HH:MM] history prefixes — never send those to the user
-    text = text.replace(/(\[\d{1,2}:\d{2}\]\s*)+/g, '').trim();
-    return text;
+    let text = llmClient.cleanReplyText(response.choices[0]?.message?.content) || 'Hi';
+
+    if (englishFirst) {
+        const lastUser = [...messages].reverse().find(m => m.role === 'user')?.content || '';
+        try {
+            const marathi = await llmClient.naturaliseToRomanizedMarathi(openai, MODEL_NAME, lastUser, text);
+            if (marathi) text = marathi;
+        } catch (e) {
+            console.warn('[LLM] Marathi naturalise failed, using English draft:', e.message);
+        }
+    }
+
+    return llmClient.cleanReplyText(text) || 'Hi';
 }
 
 // Initialize WhatsApp Web Client
