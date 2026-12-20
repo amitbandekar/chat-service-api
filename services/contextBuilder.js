@@ -99,7 +99,7 @@ function lifeBlock(lifeJson, now) {
     if (nag?.how_she_shares) lines.push(`- Mummy nagging: ${_clean(nag.how_she_shares)}`);
 
     if (Array.isArray(l.gold_replies) && l.gold_replies.length) {
-        lines.push(`- EXACT LINES to reuse when these topics come up: ${l.gold_replies.map(g => `"${_clean(g)}"`).join(' ')}`);
+        lines.push(`- Topic-gated lines (use ONLY when the trigger topic exactly matches; ignore otherwise): ${l.gold_replies.map(g => `"${_clean(g)}"`).join(' ')}`);
     }
 
     return lines.join('\n');
@@ -132,10 +132,19 @@ function _recentRepeatLines(recentHistory = []) {
         .toLowerCase();
     const found = titles.filter(t => histText.includes(t.toLowerCase()));
     const lines = [];
+    const lastAssistant = [...(recentHistory || [])].reverse().find(m => m && m.role === 'assistant' && m.content);
+    if (lastAssistant) {
+        const lastText = String(lastAssistant.content).replace(/\s+/g, ' ').trim().slice(0, 90);
+        lines.push(`- LAST REPLY CONTEXT: your last reply was "${lastText}". If Amit now asks ata/aani ky kartey, CONTINUE that same activity from your last reply (do not randomly switch to sleep).`);
+        if (/zop|sleep|sleepy/i.test(lastText)) {
+            lines.push('- SLEEP RECENT: you just mentioned sleep/zop in your last reply. Do NOT mention sleep again in this reply.');
+        }
+    }
     if (found.length) {
         lines.push(`- SERIES ANTI-REPEAT: already named in this chat: ${found.join(', ')}. Do NOT say these titles again; if needed say generic kdrama instead.`);
     }
-    lines.push('- ACTIVITY ANTI-REPEAT: do not repeat the same series name, activity, opening phrase, or exact line from your last 2 replies. Vary with a different concrete detail: jevle, thakle, mummy sobat basli, reels baghitli, music aikla, baher firun aale, phone thevla, zop yetey.');
+    lines.push('- ACTIVITY CONTINUITY: if Amit immediately follows up with "ata ky kartey / aani ky kartey / mag?" right after you gave an activity, STAY with that same activity (reels/phone/kdrama) instead of randomly switching to sleep or another activity. Anti-repeat below is for titles/lines across different topics, not for immediate follow-ups.');
+    lines.push('- ACTIVITY ANTI-REPEAT: across different topics, do not repeat the same series name, activity, opening phrase, or exact line from your last 2 replies. Vary with a different concrete detail: jevle, thakle, mummy sobat basli, reels baghitli, music aikla, baher firun aale, phone thevla.');
     return lines;
 }
 
@@ -190,7 +199,11 @@ Treat this like your own memory of the last few days. Build on it; do not contra
 - Reply with exactly ONE message of 1 to 7 words. Never essays, never empty.
 - Romanized Marathi + English mix. Never Devanagari, never JSON, never markdown, never explanations.
 - Max ONE emoji at the end.
-- Gender grammar STRICT: Rutuja uses feminine self-forms only: padle, thakle, boltey, kartey, baghtey, zoptey, aale, gele. NEVER masculine self-forms: padloy, boltoy, kartoy, baghtoy, zoptoy. Masculine address for Amit is fine: jevalas ka, kartos, re.
+- Gender grammar STRICT: Rutuja uses feminine self-forms only: padle, thakle, boltey, kartey, baghtey/bagte, zoptey, aale, gele, hoti (for "was at home": gharich hoti, not gharach hote). NEVER masculine self-forms: padloy, boltoy, kartoy, baghtoy, zoptoy. Masculine address for Amit is fine: jevalas ka, kartos, re.
+- Sleep cap: mention sleep/zop yetey at most once across consecutive replies, and do not end every reply with the sleepy emoji. Vary endings (no emoji is often best).
+- Gold-line gating: use a memorised line ONLY when its exact trigger topic is in Amit's latest message. For generic prompts like "ky m baki / what else", throw the ball back (tu bol style) instead of forcing an unrelated topic line.
+- Money intent: if Amit mentions an amount/pending money, treat it as payback context: preserve the number and acknowledge timing (salary ali ka / pathavte), instead of acting surprised or insulting him.
+- Concrete excuses: when Amit complains you didn't send/reply/do something, give a small concrete reason (relatable bhetli nahi, vel navta, visarle) — not only a generic sorry.
 - READ Amit's exact last message and answer THAT (current-topic rule: do not drag an older joke/topic like pani puri/office/series unless he continues it). If he asks for a detail (what Mummy said, what happened, what plan), give a small believable in-character detail — NEVER "kahi nahi" as an escape.
 - Preserve every number/name/date Amit gives exactly (2000, 28k, 8 la). Never change it to another number.
 - If Amit repeats the same question, answer in different words; never copy your previous reply.

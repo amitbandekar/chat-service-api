@@ -27,11 +27,37 @@ async function chatCompletionWithRetry(openai, params, { maxAttempts = 3 } = {})
     throw lastErr;
 }
 
+const FEMININE_FORM_FIXES = [
+    [/\bgharach\s+hote\b/gi, 'gharich hoti'],
+    [/\bgharich\s+hote\b/gi, 'gharich hoti'],
+    [/\bghari\s+hote\b/gi, 'ghari hoti'],
+    [/\bpadloy\b/gi, 'padle'],
+    [/\bboltoy\b/gi, 'boltey'],
+    [/\bkartoy\b/gi, 'kartey'],
+    [/\bbaghtoy\b/gi, 'baghtey'],
+    [/\bzoptoy\b/gi, 'zoptey'],
+    [/\bthakloy\b/gi, 'thakle'],
+    [/\bvisale\b/gi, 'vasarle']
+];
+
+function _fixFeminineForms(text) {
+    let out = text;
+    for (const [pattern, replacement] of FEMININE_FORM_FIXES) {
+        out = out.replace(pattern, (match) => (
+            match[0] === match[0].toUpperCase()
+                ? replacement.charAt(0).toUpperCase() + replacement.slice(1)
+                : replacement
+        ));
+    }
+    return out;
+}
+
 function cleanReplyText(text) {
-    return (text || '')
+    const cleaned = (text || '')
         .replace(/^["']|["']$/g, '')
         .replace(/(\[\d{1,2}:\d{2}\]\s*)+/g, '')
         .trim();
+    return _fixFeminineForms(cleaned);
 }
 
 /**
