@@ -1,0 +1,35 @@
+# Render Blueprint (web config) for the Rutuja backend.
+# Secret values are NOT stored in Git: entries with `sync: false` prompt
+# you to enter them in the Render web UI when this Blueprint is applied.
+services:
+  - type: web
+    name: chat-service-api
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /health
+    envVars:
+      # Secrets — fill these in during Blueprint setup (never commit real values)
+      - key: DATABASE_URL
+        sync: false
+      - key: XKIRO_API_KEY
+        sync: false
+
+      # Non-secret defaults (edit here if needed)
+      - key: XKIRO_BASE_URL
+        value: https://api.xkiro.com/v1
+      - key: MODEL_NAME
+        value: qwen/qwen3.8-max-preview:free
+      - key: REPLY_LANGUAGE_MODE
+        value: en2mr
+      - key: TZ
+        value: Asia/Kolkata
+      - key: INACTIVITY_HOURS_THRESHOLD
+        value: "8"
+      - key: PROACTIVE_MAX_PER_DAY
+        value: "3"
+      - key: PROACTIVE_MIN_GAP_HOURS
+        value: "4"
+      - key: NUDGE_MAX_PER_DAY
+        value: "1"
